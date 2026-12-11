@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:drift/drift.dart';
+import 'package:drift/drift.dart' hide Column;
 import 'package:shamsi_date/shamsi_date.dart';
 
 import '../app/machinyar_app.dart';
@@ -13,7 +13,10 @@ String _digits(String value) => value.replaceAllMapped(
       (match) => String.fromCharCode(match.group(0)!.codeUnitAt(0) + 1728),
     );
 
-String _date(DateTime value) => _digits(Jalali.fromDateTime(value).formatCompactDate());
+String _date(DateTime value) {
+  final jalali = Jalali.fromDateTime(value);
+  return _digits('${jalali.year}/${jalali.month}/${jalali.day}');
+}
 String _toman(int value) => '${_digits(value.toString())} تومان';
 
 class HomePage extends ConsumerWidget {
@@ -771,7 +774,7 @@ class _ExpenseFormState extends State<_ExpenseForm> {
           _vehicleDropdown(widget.vehicles, _vehicleId,
               (value) => setState(() => _vehicleId = value!)),
           DropdownButtonFormField<String>(
-            value: _category,
+            initialValue: _category,
             decoration: const InputDecoration(labelText: 'دسته‌بندی'),
             items: _categories
                 .map((value) => DropdownMenuItem(value: value, child: Text(value)))
@@ -822,7 +825,7 @@ Widget _field(TextEditingController controller, String label,
 Widget _vehicleDropdown(List<Vehicle> vehicles, String value,
         ValueChanged<String?> onChanged) =>
     DropdownButtonFormField<String>(
-      value: value,
+      initialValue: value,
       decoration: const InputDecoration(labelText: 'خودرو'),
       items: vehicles
           .map((vehicle) =>
