@@ -1,0 +1,117 @@
+name: Build Machinyar APK from ZIP
+
+# Manual run only. The project is read from a .zip file committed to this
+# repository; the zip's name does not matter.
+on:
+  workflow_dispatch:
+    inputs:
+      zip_path:
+        description: 'Optional: path of the zip inside the repo. Leave empty to use the most recently committed zip.'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Find and extract the project zip
+        env:
+          ZIP_INPUT: ${{ github.event.inputs.zip_path }}
+        run: |
+          set -euo pipefail
+          ZIP=""
+          if [ -n "$ZIP_INPUT" ]; then
+            ZIP="$ZIP_INPUT"
+          else
+            BEST=0
+            while IFS= read -r f; do
+              [ -z "$f" ] && continue
+              ts=$(git log -1 --format=%ct -- "$f")
+              if [ "${ts:-0}" -ge "$BEST" ]; then BEST="${ts:-0}"; ZIP="$f"; fi
+            done < <(git ls-files '*.zip')
+          fi
+          if [ -z "$ZIP" ] || [ ! -f "$ZIP" ]; then
+            echo "::error::No zip file found in the repository"
+            exit 1
+          fi
+          echo "Using zip: $ZIP"
+
+          rm -rf _build && mkdir _build
+          unzip -q "$ZIP" -d _build -x '__MACOSX/*'
+
+          # The project root is the shallowest folder that contains pubspec.yaml
+          # (works whether or not the zip has a top-level folder).
+          PUBSPEC=$(find _build -name pubspec.yaml -not -path '*/__MACOSX/*' \
+            | awk '{print length, $0}' | sort -n | head -1 | cut -d' ' -f2-)
+          if [ -z "$PUBSPEC" ]; then
+            echo "::error::pubspec.yaml was not found inside the zip"
+            exit 1
+          fi
+          DIR=$(dirname "$PUBSPEC")
+          echo "Project directory: $DIR"
+          echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate Android project files
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          set -euo pipefail
+          NAME=$(grep -m1 '^name:' pubspec.yaml | awk '{print $2}' | tr -d '"')
+          M=android/app/src/main/AndroidManifest.xml
+          HAVE_MANIFEST=0
+          if [ -f "$M" ]; then
+            cp "$M" "$RUNNER_TEMP/AndroidManifest.xml"
+            HAVE_MANIFEST=1
+          fi
+          flutter create --platforms=android --org ir.machinyar --project-name "$NAME" .
+          if [ "$HAVE_MANIFEST" = "1" ]; then
+            cp "$RUNNER_TEMP/AndroidManifest.xml" "$M"
+            grep -q ScheduledNotificationReceiver "$M" \
+              || echo "::warning::AndroidManifest.xml has no notification receivers"
+          fi
+
+      - name: Configure notification desugaring
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          if [ -f tool/enable_notification_desugaring.py ]; then
+            python3 tool/enable_notification_desugaring.py
+          else
+            echo "::warning::tool/enable_notification_desugaring.py not found; skipping"
+          fi
+
+      - name: Install dependencies
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: flutter pub get
+
+      - name: Analyze
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: flutter analyze --no-fatal-infos
+
+      - name: Test
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: flutter test
+
+      - name: Build debug APK
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: flutter build apk --debug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: machinyar-debug-apk
+          path: ${{ env.PROJECT_DIR }}/build/app/outputs/flutter-apk/app-debug.apk
