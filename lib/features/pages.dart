@@ -6,7 +6,6 @@ import 'package:shamsi_date/shamsi_date.dart';
 import '../app/machinyar_app.dart';
 import '../app/providers.dart';
 import '../data/app_database.dart';
-import '../data/vehicle_repository.dart';
 
 String _digits(String value) => value.replaceAllMapped(
       RegExp('[0-9]'),

@@ -145,10 +145,10 @@ class VehicleRepository {
   }
 
   Stream<int> watchTotalExpenses() async* {
-    final query = _db.selectOnly(_db.expenses)
-      ..addColumns([_db.expenses.amountToman.sum()]);
-    await for (final row in query.watch()) {
-      yield row.read(_db.expenses.amountToman.sum()) ?? 0;
+    final total = _db.expenses.amountToman.sum();
+    final query = _db.selectOnly(_db.expenses)..addColumns([total]);
+    await for (final rows in query.watch()) {
+      yield rows.isEmpty ? 0 : rows.single.read(total) ?? 0;
     }
   }
 }
